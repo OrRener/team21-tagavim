@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#1e293b" />
+  <title>תג"בים · צוות 21</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="container header-inner">
+      <div>
+        <h1 id="site-title">תג"בים · צוות 21</h1>
+        <p id="site-subtitle" class="subtitle">פלוגת הראל · גדוד ארז · בה"ד 1</p>
+      </div>
+      <div id="today-badge" class="today-badge" aria-label="תאריך היום"></div>
+    </div>
+  </header>
+
+  <main class="container main">
+    <div id="demo-banner" class="demo-banner hidden" role="status">
+      מצב הדגמה — מוצגים תג"בים לדוגמה בלבד עד לשיבוץ התג"בים האמיתיים
+    </div>
+
+    <section id="next-section" class="next-section hidden" aria-label="התגב הקרוב ביותר">
+      <div class="section-label">התג"ב הקרוב ביותר</div>
+      <div id="next-card" class="next-card"></div>
+    </section>
+
+    <div class="toolbar">
+      <span id="active-count" class="active-count">טוען תג"בים...</span>
+      <label class="toggle-wrap">
+        <input type="checkbox" id="show-past-toggle" checked />
+        <span>הצג שעברו</span>
+      </label>
+    </div>
+
+    <section id="months-container" class="months-container" aria-live="polite"></section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <span>צוות 21 · פלוגת הראל · גדוד ארז</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,295 @@
+const TIMEZONE = 'Asia/Jerusalem';
+
+const HEBREW_MONTHS = [
+  'ינואר', 'פברואר', 'מרץ', 'אפריל', 'מאי', 'יוני',
+  'יולי', 'אוגוסט', 'ספטמבר', 'אוקטובר', 'נובמבר', 'דצמבר'
+];
+
+const HEBREW_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
+
+let cachedData = null;
+
+/**
+ * Convert YYYY-MM-DD + HH:MM (in Asia/Jerusalem) into an exact UTC timestamp (ms).
+ */
+function parseIsraelDateTime(dateStr, timeStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const [hh, mm] = (timeStr || '23:59').split(':').map(Number);
+
+  // Initial UTC guess
+  const utcGuess = Date.UTC(y, m - 1, d, hh, mm, 0);
+  // Find Israel's offset at utcGuess
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).formatToParts(new Date(utcGuess));
+
+  const map = {};
+  for (const p of parts) map[p.type] = p.value;
+  const tzHour = Number(map.hour) === 24 ? 0 : Number(map.hour);
+  const tzAsUtc = Date.UTC(
+    Number(map.year),
+    Number(map.month) - 1,
+    Number(map.day),
+    tzHour,
+    Number(map.minute),
+    0
+  );
+
+  const offsetMs = tzAsUtc - utcGuess;
+  return utcGuess - offsetMs;
+}
+
+function getIsraelDateParts(ts) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: TIMEZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    weekday: 'short'
+  }).formatToParts(new Date(ts));
+  const map = {};
+  for (const p of parts) map[p.type] = p.value;
+  const dayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  return {
+    year: Number(map.year),
+    month: Number(map.month),
+    day: Number(map.day),
+    weekday: dayMap[map.weekday]
+  };
+}
+
+function formatTodayBadge(nowMs) {
+  const p = getIsraelDateParts(nowMs);
+  return `יום ${HEBREW_DAYS[p.weekday]}, ${p.day} ב${HEBREW_MONTHS[p.month - 1]}`;
+}
+
+function formatDateDisplay(item) {
+  const [y, m, d] = item.date.split('-').map(Number);
+  const p = getIsraelDateParts(item.ts);
+  const dayName = HEBREW_DAYS[p.weekday];
+  const datePart = `יום ${dayName}, ${d}.${m}.${y}`;
+  return item.time ? `${datePart} · ${item.time}` : datePart;
+}
+
+function getRelativeStatus(item, nowMs) {
+  const diffMs = item.ts - nowMs;
+  if (diffMs <= 0) {
+    return { text: 'עבר', level: 'past' };
+  }
+
+  const diffHours = diffMs / (1000 * 60 * 60);
+  const nowParts = getIsraelDateParts(nowMs);
+  const itemParts = getIsraelDateParts(item.ts);
+
+  const nowDayUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+  const itemDayUtc = Date.UTC(itemParts.year, itemParts.month - 1, itemParts.day);
+  const diffDays = Math.round((itemDayUtc - nowDayUtc) / (1000 * 60 * 60 * 24));
+
+  if (diffHours <= 6) {
+    const mins = Math.max(1, Math.round(diffMs / 60000));
+    if (mins < 60) return { text: `בעוד ${mins} דק'`, level: 'urgent' };
+    const hrs = Math.round(diffHours);
+    return { text: `בעוד ${hrs} שע'`, level: 'urgent' };
+  }
+  if (diffDays === 0) {
+    return { text: item.time ? `היום ב-${item.time}` : 'היום', level: 'urgent' };
+  }
+  if (diffDays === 1) {
+    return { text: item.time ? `מחר ב-${item.time}` : 'מחר', level: 'soon' };
+  }
+  if (diffDays === 2) {
+    return { text: 'בעוד יומיים', level: 'soon' };
+  }
+  if (diffDays <= 7) {
+    return { text: `בעוד ${diffDays} ימים`, level: 'upcoming' };
+  }
+  return { text: `בעוד ${diffDays} ימים`, level: 'upcoming' };
+}
+
+function escapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function render() {
+  if (!cachedData) return;
+
+  const nowMs = Date.now();
+  const showPast = document.getElementById('show-past-toggle').checked;
+
+  document.getElementById('today-badge').textContent = formatTodayBadge(nowMs);
+  if (cachedData.team) {
+    document.getElementById('site-title').textContent = `תג"בים · ${cachedData.team}`;
+  }
+  if (cachedData.subtitle) {
+    document.getElementById('site-subtitle').textContent = cachedData.subtitle;
+  }
+  document.getElementById('demo-banner').classList.toggle('hidden', !cachedData.isDemo);
+
+  // Enrich items
+  const items = (cachedData.items || []).map((raw, idx) => {
+    const ts = parseIsraelDateTime(raw.date, raw.time);
+    const isPast = ts <= nowMs;
+    const [y, m] = raw.date.split('-').map(Number);
+    const monthKey = `${y}-${String(m).padStart(2, '0')}`;
+    const monthLabel = `${HEBREW_MONTHS[m - 1]} ${y}`;
+    return {
+      ...raw,
+      _idx: idx,
+      ts,
+      isPast,
+      monthKey,
+      monthLabel,
+      rel: getRelativeStatus({ ...raw, ts }, nowMs)
+    };
+  });
+
+  const activeItems = items.filter(i => !i.isPast).sort((a, b) => a.ts - b.ts);
+  const nextItem = activeItems[0] || null;
+
+  // Update count
+  const countEl = document.getElementById('active-count');
+  if (items.length === 0) {
+    countEl.textContent = 'אין תג"בים כרגע';
+  } else if (activeItems.length === 0) {
+    countEl.textContent = 'כל התג"בים הסתיימו';
+  } else if (activeItems.length === 1) {
+    countEl.textContent = 'תג"ב פתוח אחד';
+  } else {
+    countEl.textContent = `${activeItems.length} תג"בים פתוחים`;
+  }
+
+  // Render hero "Next Deadline"
+  const nextSection = document.getElementById('next-section');
+  const nextCard = document.getElementById('next-card');
+  if (nextItem) {
+    nextSection.classList.remove('hidden');
+    nextCard.className = 'next-card' +
+      (nextItem.rel.level === 'urgent' ? ' is-urgent' : nextItem.rel.level === 'soon' ? ' is-soon' : '');
+    nextCard.innerHTML = `
+      <div class="next-card-top">
+        <div class="next-card-title">${escapeHtml(nextItem.title)}</div>
+        <span class="badge badge-${nextItem.rel.level}">${escapeHtml(nextItem.rel.text)}</span>
+      </div>
+      <div class="next-card-meta">
+        <span>${escapeHtml(formatDateDisplay(nextItem))}</span>
+        ${nextItem.category ? `<span class="cat-pill">${escapeHtml(nextItem.category)}</span>` : ''}
+      </div>
+      ${nextItem.notes ? `<div class="next-card-notes">${escapeHtml(nextItem.notes)}</div>` : ''}
+    `;
+  } else {
+    nextSection.classList.add('hidden');
+  }
+
+  // Group by month
+  const monthMap = new Map();
+  for (const item of items) {
+    if (!showPast && item.isPast) continue;
+    if (!monthMap.has(item.monthKey)) {
+      monthMap.set(item.monthKey, {
+        key: item.monthKey,
+        label: item.monthLabel,
+        active: [],
+        past: []
+      });
+    }
+    const group = monthMap.get(item.monthKey);
+    if (item.isPast) {
+      group.past.push(item);
+    } else {
+      group.active.push(item);
+    }
+  }
+
+  // Sort items within each month: active (soonest first), then past (most recent first)
+  const monthGroups = Array.from(monthMap.values()).map(g => {
+    g.active.sort((a, b) => a.ts - b.ts);
+    g.past.sort((a, b) => b.ts - a.ts);
+    g.allPast = g.active.length === 0;
+    return g;
+  });
+
+  // Order months: months with active items first (chronological), then fully-past months (most recent first)
+  monthGroups.sort((a, b) => {
+    if (a.allPast !== b.allPast) return a.allPast ? 1 : -1;
+    if (!a.allPast) return a.key.localeCompare(b.key);
+    return b.key.localeCompare(a.key);
+  });
+
+  const container = document.getElementById('months-container');
+  if (monthGroups.length === 0) {
+    container.innerHTML = `
+      <div class="empty-state">
+        אין תג"בים להצגה כרגע.
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = monthGroups.map(group => {
+    const ordered = [...group.active, ...group.past];
+    const countLabel = group.active.length > 0
+      ? `${group.active.length} פתוחים`
+      : 'הסתיים';
+
+    const cardsHtml = ordered.map(item => {
+      const isNext = nextItem && item._idx === nextItem._idx;
+      const cls = `task-card${item.isPast ? ' is-past' : ''}${isNext ? ' is-next' : ''}`;
+      return `
+        <article class="${cls}">
+          <div class="task-top">
+            <div class="task-title">${escapeHtml(item.title)}</div>
+            <span class="badge badge-${item.rel.level}">${escapeHtml(item.rel.text)}</span>
+          </div>
+          <div class="task-meta">
+            <span>${escapeHtml(formatDateDisplay(item))}</span>
+            ${item.category ? `<span class="cat-pill">${escapeHtml(item.category)}</span>` : ''}
+          </div>
+          ${item.notes ? `<div class="task-notes">${escapeHtml(item.notes)}</div>` : ''}
+        </article>
+      `;
+    }).join('');
+
+    return `
+      <div class="month-group${group.allPast ? ' is-all-past' : ''}">
+        <div class="month-header">
+          <h2 class="month-title">${escapeHtml(group.label)}</h2>
+          <span class="month-count">${countLabel}</span>
+        </div>
+        <div class="month-list">
+          ${cardsHtml}
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+async function init() {
+  try {
+    const res = await fetch(`./data/tagavim.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    cachedData = await res.json();
+    render();
+  } catch (err) {
+    document.getElementById('active-count').textContent = 'שגיאה בטעינת הנתונים';
+    document.getElementById('months-container').innerHTML = `
+      <div class="empty-state">לא הצלחתי לטעון את רשימת התג"בים. נסה לרענן את הדף.</div>
+    `;
+    console.error(err);
+  }
+}
+
+document.getElementById('show-past-toggle').addEventListener('change', render);
+
+init();
+// Re-evaluate deadlines every 60 seconds so expired tasks automatically dim and move down
+setInterval(render, 60 * 1000);
