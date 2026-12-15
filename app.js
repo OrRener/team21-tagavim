@@ -16,9 +16,7 @@ function parseIsraelDateTime(dateStr, timeStr) {
   const [y, m, d] = dateStr.split('-').map(Number);
   const [hh, mm] = (timeStr || '23:59').split(':').map(Number);
 
-  // Initial UTC guess
   const utcGuess = Date.UTC(y, m - 1, d, hh, mm, 0);
-  // Find Israel's offset at utcGuess
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: TIMEZONE,
     year: 'numeric',
@@ -69,35 +67,49 @@ function formatTodayBadge(nowMs) {
   return `יום ${HEBREW_DAYS[p.weekday]}, ${p.day} ב${HEBREW_MONTHS[p.month - 1]}`;
 }
 
+function formatShortDate(dateStr) {
+  const [, m, d] = dateStr.split('-').map(Number);
+  return `${d}.${m}`;
+}
+
 function formatDateDisplay(item) {
+  if (item.dateLabel) {
+    return item.dateLabel;
+  }
   const [y, m, d] = item.date.split('-').map(Number);
-  const p = getIsraelDateParts(item.ts);
+  const p = getIsraelDateParts(item.sortTs);
   const dayName = HEBREW_DAYS[p.weekday];
   const datePart = `יום ${dayName}, ${d}.${m}.${y}`;
   return item.time ? `${datePart} · ${item.time}` : datePart;
 }
 
 function getRelativeStatus(item, nowMs) {
-  const diffMs = item.ts - nowMs;
-  if (diffMs <= 0) {
+  if (item.expireTs <= nowMs) {
     return { text: 'עבר', level: 'past' };
   }
 
+  // Range item currently in progress
+  if (item.endDate && item.sortTs <= nowMs && nowMs <= item.expireTs) {
+    return { text: 'השבוע', level: 'soon' };
+  }
+
+  const targetTs = item.endDate ? item.sortTs : item.expireTs;
+  const diffMs = targetTs - nowMs;
   const diffHours = diffMs / (1000 * 60 * 60);
   const nowParts = getIsraelDateParts(nowMs);
-  const itemParts = getIsraelDateParts(item.ts);
+  const itemParts = getIsraelDateParts(targetTs);
 
   const nowDayUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
   const itemDayUtc = Date.UTC(itemParts.year, itemParts.month - 1, itemParts.day);
   const diffDays = Math.round((itemDayUtc - nowDayUtc) / (1000 * 60 * 60 * 24));
 
-  if (diffHours <= 6) {
+  if (!item.endDate && diffHours <= 6) {
     const mins = Math.max(1, Math.round(diffMs / 60000));
     if (mins < 60) return { text: `בעוד ${mins} דק'`, level: 'urgent' };
     const hrs = Math.round(diffHours);
     return { text: `בעוד ${hrs} שע'`, level: 'urgent' };
   }
-  if (diffDays === 0) {
+  if (diffDays <= 0) {
     return { text: item.time ? `היום ב-${item.time}` : 'היום', level: 'urgent' };
   }
   if (diffDays === 1) {
@@ -105,9 +117,6 @@ function getRelativeStatus(item, nowMs) {
   }
   if (diffDays === 2) {
     return { text: 'בעוד יומיים', level: 'soon' };
-  }
-  if (diffDays <= 7) {
-    return { text: `בעוד ${diffDays} ימים`, level: 'upcoming' };
   }
   return { text: `בעוד ${diffDays} ימים`, level: 'upcoming' };
 }
@@ -118,6 +127,48 @@ function escapeHtml(str) {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function renderSchedule(nowMs) {
+  const container = document.getElementById('schedule-container');
+  const weeks = cachedData.weeks || [];
+  if (weeks.length === 0) {
+    container.innerHTML = `<div class="empty-state">אין לו"ז שבועי מוגדר כרגע.</div>`;
+    return;
+  }
+
+  container.innerHTML = weeks.map(w => {
+    const startTs = parseIsraelDateTime(w.start, '00:00');
+    const endTs = parseIsraelDateTime(w.end, '23:59');
+    const isPast = endTs < nowMs;
+    const isCurrent = startTs <= nowMs && nowMs <= endTs;
+    const cls = `week-card${isPast ? ' is-past' : ''}${isCurrent ? ' is-current' : ''}`;
+
+    let statusBadge = '';
+    if (w.weekend === 'סוגרים') {
+      statusBadge = `<span class="badge badge-close">סוגרים</span>`;
+    } else if (w.weekend === 'יוצאים') {
+      statusBadge = `<span class="badge badge-out">יוצאים</span>`;
+    } else if (w.weekend) {
+      statusBadge = `<span class="badge badge-upcoming">${escapeHtml(w.weekend)}</span>`;
+    }
+
+    const currentTag = isCurrent ? `<span class="badge badge-upcoming">השבוע</span>` : '';
+
+    return `
+      <article class="${cls}">
+        <div class="week-top">
+          <div class="week-title">שבוע ${w.week} · ${escapeHtml(w.title)}</div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            ${currentTag}
+            ${statusBadge}
+          </div>
+        </div>
+        <div class="week-dates">${formatShortDate(w.start)} – ${formatShortDate(w.end)}</div>
+        ${w.note ? `<div class="week-note">${escapeHtml(w.note)}</div>` : ''}
+      </article>
+    `;
+  }).join('');
 }
 
 function render() {
@@ -137,23 +188,28 @@ function render() {
 
   // Enrich items
   const items = (cachedData.items || []).map((raw, idx) => {
-    const ts = parseIsraelDateTime(raw.date, raw.time);
-    const isPast = ts <= nowMs;
+    const sortTs = parseIsraelDateTime(raw.date, raw.endDate ? '00:00' : raw.time);
+    const expireTs = raw.endDate
+      ? parseIsraelDateTime(raw.endDate, '23:59')
+      : parseIsraelDateTime(raw.date, raw.time);
+    const isPast = expireTs <= nowMs;
     const [y, m] = raw.date.split('-').map(Number);
     const monthKey = `${y}-${String(m).padStart(2, '0')}`;
     const monthLabel = `${HEBREW_MONTHS[m - 1]} ${y}`;
-    return {
+    const enriched = {
       ...raw,
       _idx: idx,
-      ts,
+      sortTs,
+      expireTs,
       isPast,
       monthKey,
-      monthLabel,
-      rel: getRelativeStatus({ ...raw, ts }, nowMs)
+      monthLabel
     };
+    enriched.rel = getRelativeStatus(enriched, nowMs);
+    return enriched;
   });
 
-  const activeItems = items.filter(i => !i.isPast).sort((a, b) => a.ts - b.ts);
+  const activeItems = items.filter(i => !i.isPast).sort((a, b) => a.sortTs - b.sortTs);
   const nextItem = activeItems[0] || null;
 
   // Update count
@@ -212,8 +268,8 @@ function render() {
 
   // Sort items within each month: active (soonest first), then past (most recent first)
   const monthGroups = Array.from(monthMap.values()).map(g => {
-    g.active.sort((a, b) => a.ts - b.ts);
-    g.past.sort((a, b) => b.ts - a.ts);
+    g.active.sort((a, b) => a.sortTs - b.sortTs);
+    g.past.sort((a, b) => b.expireTs - a.expireTs);
     g.allPast = g.active.length === 0;
     return g;
   });
@@ -232,46 +288,76 @@ function render() {
         אין תג"בים להצגה כרגע.
       </div>
     `;
-    return;
-  }
+  } else {
+    container.innerHTML = monthGroups.map(group => {
+      const ordered = [...group.active, ...group.past];
+      const countLabel = group.active.length > 0
+        ? `${group.active.length} פתוחים`
+        : 'הסתיים';
 
-  container.innerHTML = monthGroups.map(group => {
-    const ordered = [...group.active, ...group.past];
-    const countLabel = group.active.length > 0
-      ? `${group.active.length} פתוחים`
-      : 'הסתיים';
+      const cardsHtml = ordered.map(item => {
+        const isNext = nextItem && item._idx === nextItem._idx;
+        const cls = `task-card${item.isPast ? ' is-past' : ''}${isNext ? ' is-next' : ''}`;
+        return `
+          <article class="${cls}">
+            <div class="task-top">
+              <div class="task-title">${escapeHtml(item.title)}</div>
+              <span class="badge badge-${item.rel.level}">${escapeHtml(item.rel.text)}</span>
+            </div>
+            <div class="task-meta">
+              <span>${escapeHtml(formatDateDisplay(item))}</span>
+              ${item.category ? `<span class="cat-pill">${escapeHtml(item.category)}</span>` : ''}
+            </div>
+            ${item.notes ? `<div class="task-notes">${escapeHtml(item.notes)}</div>` : ''}
+          </article>
+        `;
+      }).join('');
 
-    const cardsHtml = ordered.map(item => {
-      const isNext = nextItem && item._idx === nextItem._idx;
-      const cls = `task-card${item.isPast ? ' is-past' : ''}${isNext ? ' is-next' : ''}`;
       return `
-        <article class="${cls}">
-          <div class="task-top">
-            <div class="task-title">${escapeHtml(item.title)}</div>
-            <span class="badge badge-${item.rel.level}">${escapeHtml(item.rel.text)}</span>
+        <div class="month-group${group.allPast ? ' is-all-past' : ''}">
+          <div class="month-header">
+            <h2 class="month-title">${escapeHtml(group.label)}</h2>
+            <span class="month-count">${countLabel}</span>
           </div>
-          <div class="task-meta">
-            <span>${escapeHtml(formatDateDisplay(item))}</span>
-            ${item.category ? `<span class="cat-pill">${escapeHtml(item.category)}</span>` : ''}
+          <div class="month-list">
+            ${cardsHtml}
           </div>
-          ${item.notes ? `<div class="task-notes">${escapeHtml(item.notes)}</div>` : ''}
-        </article>
+        </div>
       `;
     }).join('');
+  }
 
-    return `
-      <div class="month-group${group.allPast ? ' is-all-past' : ''}">
-        <div class="month-header">
-          <h2 class="month-title">${escapeHtml(group.label)}</h2>
-          <span class="month-count">${countLabel}</span>
-        </div>
-        <div class="month-list">
-          ${cardsHtml}
-        </div>
-      </div>
-    `;
-  }).join('');
+  // Guidelines
+  const guidelinesBox = document.getElementById('guidelines-box');
+  const guidelinesList = document.getElementById('guidelines-list');
+  if (cachedData.guidelines && cachedData.guidelines.length > 0) {
+    guidelinesBox.classList.remove('hidden');
+    guidelinesList.innerHTML = cachedData.guidelines
+      .map(g => `<li>${escapeHtml(g)}</li>`)
+      .join('');
+  } else {
+    guidelinesBox.classList.add('hidden');
+  }
+
+  // Schedule tab
+  renderSchedule(nowMs);
 }
+
+// Tab switching
+document.querySelectorAll('.tab-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    const target = btn.dataset.tab;
+    document.querySelectorAll('.tab-btn').forEach(b => {
+      const isActive = b.dataset.tab === target;
+      b.classList.toggle('active', isActive);
+      b.setAttribute('aria-selected', String(isActive));
+    });
+    document.getElementById('tab-tagavim').classList.toggle('hidden', target !== 'tagavim');
+    document.getElementById('tab-schedule').classList.toggle('hidden', target !== 'schedule');
+  });
+});
+
+document.getElementById('show-past-toggle').addEventListener('change', render);
 
 async function init() {
   try {
@@ -288,8 +374,5 @@ async function init() {
   }
 }
 
-document.getElementById('show-past-toggle').addEventListener('change', render);
-
 init();
-// Re-evaluate deadlines every 60 seconds so expired tasks automatically dim and move down
 setInterval(render, 60 * 1000);

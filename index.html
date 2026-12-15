@@ -22,24 +22,42 @@
   </header>
 
   <main class="container main">
+    <nav class="tabs" role="tablist" aria-label="תצוגה">
+      <button class="tab-btn active" role="tab" aria-selected="true" data-tab="tagavim">תג"בים</button>
+      <button class="tab-btn" role="tab" aria-selected="false" data-tab="schedule">לו"ז וסגירות</button>
+    </nav>
+
     <div id="demo-banner" class="demo-banner hidden" role="status">
       מצב הדגמה — מוצגים תג"בים לדוגמה בלבד עד לשיבוץ התג"בים האמיתיים
     </div>
 
-    <section id="next-section" class="next-section hidden" aria-label="התגב הקרוב ביותר">
-      <div class="section-label">התג"ב הקרוב ביותר</div>
-      <div id="next-card" class="next-card"></div>
-    </section>
+    <!-- Tab 1: Tagavim -->
+    <div id="tab-tagavim">
+      <section id="next-section" class="next-section hidden" aria-label="התגב הקרוב ביותר">
+        <div class="section-label">התג"ב הקרוב ביותר</div>
+        <div id="next-card" class="next-card"></div>
+      </section>
 
-    <div class="toolbar">
-      <span id="active-count" class="active-count">טוען תג"בים...</span>
-      <label class="toggle-wrap">
-        <input type="checkbox" id="show-past-toggle" checked />
-        <span>הצג שעברו</span>
-      </label>
+      <div class="toolbar">
+        <span id="active-count" class="active-count">טוען תג"בים...</span>
+        <label class="toggle-wrap">
+          <input type="checkbox" id="show-past-toggle" checked />
+          <span>הצג שעברו</span>
+        </label>
+      </div>
+
+      <section id="months-container" class="months-container" aria-live="polite"></section>
+
+      <details id="guidelines-box" class="guidelines-box hidden">
+        <summary>דגשים חשובים להגשת עבודות</summary>
+        <ul id="guidelines-list" class="guidelines-list"></ul>
+      </details>
     </div>
 
-    <section id="months-container" class="months-container" aria-live="polite"></section>
+    <!-- Tab 2: Weekly Schedule & Closures -->
+    <div id="tab-schedule" class="hidden">
+      <section id="schedule-container" class="schedule-container"></section>
+    </div>
   </main>
 
   <footer class="footer">
