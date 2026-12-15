@@ -88,12 +88,23 @@ function getRelativeStatus(item, nowMs) {
     return { text: 'עבר', level: 'past' };
   }
 
-  // Range item currently in progress
-  if (item.endDate && item.sortTs <= nowMs && nowMs <= item.expireTs) {
-    return { text: 'השבוע', level: 'soon' };
+  // Weekly range item (happens sometime during the week, not on a specific day)
+  if (item.endDate) {
+    if (item.sortTs <= nowMs && nowMs <= item.expireTs) {
+      return { text: 'השבוע', level: 'soon' };
+    }
+    const nowParts = getIsraelDateParts(nowMs);
+    const startParts = getIsraelDateParts(item.sortTs);
+    const nowDayUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
+    const startDayUtc = Date.UTC(startParts.year, startParts.month - 1, startParts.day);
+    const diffDays = Math.round((startDayUtc - nowDayUtc) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 7) {
+      return { text: 'שבוע הבא', level: 'soon' };
+    }
+    return { text: item.weekNum ? `במהלך שבוע ${item.weekNum}` : `בעוד ${diffDays} ימים`, level: 'upcoming' };
   }
 
-  const targetTs = item.endDate ? item.sortTs : item.expireTs;
+  const targetTs = item.expireTs;
   const diffMs = targetTs - nowMs;
   const diffHours = diffMs / (1000 * 60 * 60);
   const nowParts = getIsraelDateParts(nowMs);
@@ -103,7 +114,7 @@ function getRelativeStatus(item, nowMs) {
   const itemDayUtc = Date.UTC(itemParts.year, itemParts.month - 1, itemParts.day);
   const diffDays = Math.round((itemDayUtc - nowDayUtc) / (1000 * 60 * 60 * 24));
 
-  if (!item.endDate && diffHours <= 6) {
+  if (diffHours <= 6) {
     const mins = Math.max(1, Math.round(diffMs / 60000));
     if (mins < 60) return { text: `בעוד ${mins} דק'`, level: 'urgent' };
     const hrs = Math.round(diffHours);
