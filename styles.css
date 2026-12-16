@@ -291,6 +291,30 @@ body {
   background: #fafcff;
 }
 
+.task-card.is-soon {
+  background: #fefce8;
+  border-color: #fde047;
+  border-right: 4px solid #eab308;
+}
+
+.task-card.is-urgent {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  border-right: 4px solid #dc2626;
+}
+
+.next-card.is-soon {
+  background: #fefce8;
+  border-color: #fde047;
+  border-right-color: #eab308;
+}
+
+.next-card.is-urgent {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  border-right-color: #dc2626;
+}
+
 .task-card.is-past {
   background: var(--surface-muted);
   border-color: #e2e8f0;

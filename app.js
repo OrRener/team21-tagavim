@@ -97,13 +97,16 @@ function getRelativeStatus(item, nowMs) {
   // Weekly range item (happens sometime during the week, not on a specific day)
   if (item.endDate) {
     if (item.sortTs <= nowMs && nowMs <= item.expireTs) {
-      return { text: 'השבוע', level: 'soon' };
+      return { text: 'השבוע', level: 'urgent' };
     }
     const nowParts = getIsraelDateParts(nowMs);
     const startParts = getIsraelDateParts(item.sortTs);
     const nowDayUtc = Date.UTC(nowParts.year, nowParts.month - 1, nowParts.day);
     const startDayUtc = Date.UTC(startParts.year, startParts.month - 1, startParts.day);
     const diffDays = Math.round((startDayUtc - nowDayUtc) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 3) {
+      return { text: 'שבוע הבא', level: 'urgent' };
+    }
     if (diffDays <= 7) {
       return { text: 'שבוע הבא', level: 'soon' };
     }
@@ -130,10 +133,16 @@ function getRelativeStatus(item, nowMs) {
     return { text: item.time ? `היום ב-${item.time}` : 'היום', level: 'urgent' };
   }
   if (diffDays === 1) {
-    return { text: item.time ? `מחר ב-${item.time}` : 'מחר', level: 'soon' };
+    return { text: item.time ? `מחר ב-${item.time}` : 'מחר', level: 'urgent' };
   }
   if (diffDays === 2) {
-    return { text: 'בעוד יומיים', level: 'soon' };
+    return { text: 'בעוד יומיים', level: 'urgent' };
+  }
+  if (diffDays <= 3) {
+    return { text: `בעוד ${diffDays} ימים`, level: 'urgent' };
+  }
+  if (diffDays <= 7) {
+    return { text: `בעוד ${diffDays} ימים`, level: 'soon' };
   }
   return { text: `בעוד ${diffDays} ימים`, level: 'upcoming' };
 }
@@ -323,7 +332,12 @@ function render() {
 
       const cardsHtml = ordered.map(item => {
         const isNext = nextItem && item._idx === nextItem._idx;
-        const cls = `task-card${item.isPast ? ' is-past' : ''}${isNext ? ' is-next' : ''}`;
+        const levelCls = !item.isPast && item.rel.level === 'urgent'
+          ? ' is-urgent'
+          : !item.isPast && item.rel.level === 'soon'
+            ? ' is-soon'
+            : '';
+        const cls = `task-card${item.isPast ? ' is-past' : ''}${isNext ? ' is-next' : ''}${levelCls}`;
         return `
           <article class="${cls}">
             <div class="task-top">
