@@ -76,6 +76,9 @@ function formatDateDisplay(item) {
   if (item.dateLabel) {
     return item.dateLabel;
   }
+  if (!item.date) {
+    return 'תג"ב טרם נקבע';
+  }
   const [y, m, d] = item.date.split('-').map(Number);
   const p = getIsraelDateParts(item.sortTs);
   const dayName = HEBREW_DAYS[p.weekday];
@@ -84,6 +87,9 @@ function formatDateDisplay(item) {
 }
 
 function getRelativeStatus(item, nowMs) {
+  if (!item.date) {
+    return { text: 'טרם נקבע', level: 'upcoming' };
+  }
   if (item.expireTs <= nowMs) {
     return { text: 'עבר', level: 'past' };
   }
@@ -199,14 +205,23 @@ function render() {
 
   // Enrich items
   const items = (cachedData.items || []).map((raw, idx) => {
-    const sortTs = parseIsraelDateTime(raw.date, raw.endDate ? '00:00' : raw.time);
-    const expireTs = raw.endDate
-      ? parseIsraelDateTime(raw.endDate, '23:59')
-      : parseIsraelDateTime(raw.date, raw.time);
-    const isPast = expireTs <= nowMs;
-    const [y, m] = raw.date.split('-').map(Number);
-    const monthKey = `${y}-${String(m).padStart(2, '0')}`;
-    const monthLabel = `${HEBREW_MONTHS[m - 1]} ${y}`;
+    const hasDate = Boolean(raw.date);
+    const sortTs = hasDate
+      ? parseIsraelDateTime(raw.date, raw.endDate ? '00:00' : raw.time)
+      : Number.MAX_SAFE_INTEGER;
+    const expireTs = hasDate
+      ? (raw.endDate
+          ? parseIsraelDateTime(raw.endDate, '23:59')
+          : parseIsraelDateTime(raw.date, raw.time))
+      : Number.MAX_SAFE_INTEGER;
+    const isPast = hasDate && expireTs <= nowMs;
+    let monthKey = '9999-99';
+    let monthLabel = 'טרם נקבע תג"ב';
+    if (hasDate) {
+      const [y, m] = raw.date.split('-').map(Number);
+      monthKey = `${y}-${String(m).padStart(2, '0')}`;
+      monthLabel = `${HEBREW_MONTHS[m - 1]} ${y}`;
+    }
     const enriched = {
       ...raw,
       _idx: idx,
@@ -221,7 +236,7 @@ function render() {
   });
 
   const activeItems = items.filter(i => !i.isPast).sort((a, b) => a.sortTs - b.sortTs);
-  const nextItem = activeItems[0] || null;
+  const nextItem = activeItems.find(i => Boolean(i.date)) || activeItems[0] || null;
 
   // Update count
   const countEl = document.getElementById('active-count');
